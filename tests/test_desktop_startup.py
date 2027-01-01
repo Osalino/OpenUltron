@@ -146,7 +146,9 @@ class FakeApp:
 
     def __init__(self):
         self.states, self.notes, self.spoken = [], [], []
-        self.ears = type("Ears", (), {"run": lambda self: None})()
+        self.ears = type(
+            "Ears", (), {"run": lambda self: None, "preload": lambda self: None}
+        )()
         self.mouth = type(
             "Mouth", (), {"say": lambda _, text: self.spoken.append(text)}
         )()

@@ -221,10 +221,11 @@ def plain_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 m = {
                     "role": "system",
                     "content": (
-                        "Answer the question directly and correctly, out loud, in one "
-                        "or two short sentences. Plain facts: no invented names or "
-                        "dates, and say so when you aren't sure. No tool is available "
-                        "for this one, so never claim you did something. " + rest
+                        "Answer straight away from what you know, out loud, in one or "
+                        "two short, factual sentences. You know science, history, "
+                        "people, places and jokes: never say you lack a knowledge base. "
+                        "No tool is available for this one, so never claim you did "
+                        "something on the PC. " + rest
                     ),
                 }
         out.append(m)

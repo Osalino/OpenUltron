@@ -1,3 +1,4 @@
+# Changed in the Reomo edition of Open Ultron, January 2027. See REOMO-CHANGES.md.
 """ColBERTv2 late interaction memory backend.
 
 Uses ColBERT's token-level embeddings with MaxSim scoring for
@@ -11,8 +12,13 @@ Requires the ``colbert-ai`` and ``torch`` packages::
 
 from __future__ import annotations
 
+import importlib.util
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
+
+# Asked first: without it PyTorch would be loaded at every start for nothing (~8 s).
+if importlib.util.find_spec("colbert") is None:
+    raise ImportError("The 'colbert-ai' package is not installed.")
 
 try:
     import torch  # noqa: F401

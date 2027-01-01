@@ -690,6 +690,19 @@ def _clipboard() -> str:
 # -- dispatcher ------------------------------------------------------------------------
 
 
+_THE_PC = r"\b(pc|computer|laptop|machine|windows|system|screen)\b"
+
+
+def asks_for_power(name: str, said: str) -> bool:
+    action = (
+        r"\block\b"
+        if name == "lock_pc"
+        else r"\b(shut ?down|shut (it|this|the|my)\b.*\bdown|turn(ing)? (it |this )?off"
+        r"|switch(ing)? (it |this )?off|power (off|down)|restart|reboot|sleep)\b"
+    )
+    return bool(re.search(action, said, re.I) and re.search(_THE_PC, said, re.I))
+
+
 def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "remember":
         fact = re.sub(r"\s+", " ", str(args.get("fact", ""))).strip()[:300]
@@ -939,6 +952,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         text = _clipboard()[:4000]
         return _untrusted("the clipboard", text or "(the clipboard has no text)")
 
+    # A misheard phrase must never lock or switch off the PC: the user has to have said
+    # both the action and the computer. The model choosing the tool is not enough.
+    if name in ("lock_pc", "power") and not asks_for_power(name, said):
+        return (
+            "Not done: I only do that when it's asked for in full, for example "
+            "'lock the computer' or 'shut down the computer'."
+        )
     if name == "lock_pc":
         ctypes.windll.user32.LockWorkStation()
         return "PC locked."
@@ -1001,7 +1021,7 @@ if __name__ == "__main__":  # self-check of the gates (no side effects)
     assert run("read_clipboard", {}, "open notepad").startswith("Only")
     assert run("read_screen", {}, "send it").startswith("Only")
     assert _parse_when("2030-01-02 18:30", None) == datetime(2030, 1, 2, 18, 30)
-    assert run("power", {"action": "shutdown"}, "shut down")["action"] == "power"
+    assert run("power", {"action": "shutdown"}, "shut down my pc")["action"] == "power"
     assert (
         _SECRET_FILE.search("cloud-keys.env")
         and _SECRET_FILE.search("id_rsa")

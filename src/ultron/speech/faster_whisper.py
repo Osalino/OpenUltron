@@ -1,3 +1,4 @@
+# Changed in the Reomo edition of Open Ultron, January 2027. See REOMO-CHANGES.md.
 """Faster-Whisper speech-to-text backend (local, CTranslate2-based)."""
 
 from __future__ import annotations
@@ -13,6 +14,9 @@ from ultron.core.registry import SpeechRegistry
 from ultron.speech._stubs import Segment, SpeechBackend, TranscriptionResult
 
 try:
+    from ultron.gpu_speech import light_import
+
+    light_import()
     from faster_whisper import WhisperModel
 except ImportError:
     WhisperModel = None  # type: ignore[assignment, misc]
@@ -101,6 +105,9 @@ class FasterWhisperBackend(SpeechBackend):
         return self._device in _GPU_DEVICES
 
     def _load_model(self, device: str, compute_type: str) -> WhisperModel:
+        from ultron import gpu_speech
+
+        gpu_speech.enable()  # Reomo edition: finds the files an NVIDIA card needs
         return WhisperModel(
             self._model_size,
             device=device,

@@ -34,13 +34,14 @@ import sys
 import threading
 import time
 import webbrowser
+from concurrent.futures import Future
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 import numpy as np
 
-from ultron import first_run, hold_to_talk, voice_id
+from ultron import first_run, gpu_speech, hold_to_talk, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -71,7 +72,10 @@ _DEFAULTS = {
     "mic": "",
     "voice": "",  # "" = Ultron voice
     "wake_threshold": 0.5,
-    "follow_up_s": 8,
+    "follow_up_s": 5,
+    # Reomo edition: off, so people talking nearby don't cut Ultron off. "Ultron", "stop"
+    # and the hold key still do.
+    "talk_over": False,
     "pause_s": 0.7,  # Reomo edition: was 1.1, added to every reply
     "hold_keys": hold_to_talk.DEFAULT,
 }
@@ -82,12 +86,15 @@ _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
 )
 # ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
-_ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
+_ULTRON = r"(ultron|ultraman|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
 _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
 _WAKE_ANY = re.compile(
     r"\b" + _ULTRON + r"\b", re.I
 )  # detection: "Ultron" anywhere in the burst
-_STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
+_STT_HINTS = (
+    "Ultron, suit up. Ultron, shut it down. Telegram, Gmail, calendar, reminder, "
+    "YouTube, Chrome."
+)
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
 )
@@ -630,6 +637,11 @@ def _persona(text: str) -> str:
     return text
 
 
+# Reomo edition: start talking at the first comma once there are five words, instead of
+# waiting for the whole first sentence. Not inside a number ("1,200").
+_FIRST_PAUSE = re.compile(r"^\s*((?:\S+\s+){4,}?\S*[,;:])\s+(?=\S)")
+
+
 class Brain:
     SYSTEM = (
         "You are Ultron, the user's personal AI assistant, created by your creator. Address the user as 'sir'. "
@@ -648,7 +660,7 @@ class Brain:
             return cls.SYSTEM
         return f"{cls.SYSTEM} Always reply in {reply_language}, whatever language the request is in."
 
-    def ask(self, text: str, on_text=None) -> str:
+    def ask(self, text: str, conv: str = "desktop") -> str:
         self.history.append({"role": "user", "content": text})
         messages = [
             {"role": "system", "content": self.system_prompt()},
@@ -661,13 +673,14 @@ class Brain:
         ]
         gen = self.mouth.gen
         full = pending = ""
+        started = False  # something has been said
         try:
             with httpx.stream(
                 "POST",
                 f"{API}/v1/ultron/reply/stream",
                 timeout=180,
                 json={
-                    "conversation_id": "desktop",
+                    "conversation_id": conv,
                     "messages": messages,
                     "spoken": True,
                 },
@@ -681,6 +694,11 @@ class Brain:
                     while m := re.match(r"^([\s\S]*?[.!?…।])(\s+)", pending):
                         self.mouth.say(_persona(m.group(1)))
                         pending = pending[m.end() :]
+                        started = True
+                    if not started and (m := _FIRST_PAUSE.match(pending)):
+                        self.mouth.say(_persona(m.group(1)))
+                        pending = pending[m.end() :]
+                        started = True
         except Exception as exc:
             log.warning("Brain request failed: %s", exc)
             full = full or "Sorry sir, I can't reach my brain right now."
@@ -745,12 +763,12 @@ def list_mics() -> list[str]:
 _LEARN = re.compile(r"\b(learn|train on|record|set up|remember) my voice\b", re.I)
 
 
-def warm_brain() -> None:
+def warm_brain(hold: bool = False) -> None:
     """Tell the server a question is coming, so a model on this PC is loaded by then."""
 
     def ping() -> None:
         try:
-            httpx.post(f"{API}/v1/ultron/warm", timeout=3)
+            httpx.post(f"{API}/v1/ultron/warm", params={"hold": hold}, timeout=3)
         except httpx.HTTPError:
             pass
 
@@ -761,18 +779,32 @@ class Ears:
     def __init__(self, app: UltronApp):
         self.app = app
         self.restart = threading.Event()
+        self._loaded: Future | None = None
+
+    def preload(self) -> None:
+        """Start loading now, alongside the server, rather than after it."""
+        if self._loaded is not None:
+            return
+        self._loaded = Future()
+
+        def load() -> None:
+            try:
+                self._loaded.set_result(self._models())
+            except BaseException as exc:  # shown where the result is used
+                self._loaded.set_exception(exc)
+
+        threading.Thread(target=load, daemon=True, name="ultron-ears-load").start()
 
     def _models(self):
-        from faster_whisper import WhisperModel
-
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
-        wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
-        stt = WhisperModel(
-            os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
-            device="cpu",
-            compute_type="int8",
-        )
+        # Reomo edition: an NVIDIA card runs one model for both, in about 0.2 s, on battery
+        # too. small.en was no better with the hints below and far slower on battery.
+        chosen = os.environ.get("ULTRON_DESKTOP_STT", "")
+        stt = gpu_speech.load(chosen or "base.en", chosen or "base.en")
+        if gpu_speech.on_card(stt) and not chosen:
+            return stt, stt
+        wake = gpu_speech.load("tiny.en", "tiny.en", threads=4)
         return wake, stt
 
     @staticmethod
@@ -781,6 +813,8 @@ class Ears:
             audio,
             language="en",
             beam_size=1,
+            temperature=0.0,
+            max_new_tokens=24,  # a second of speech; noise could run on for seconds
             hotwords="Ultron",
             without_timestamps=True,
         )
@@ -791,7 +825,8 @@ class Ears:
     def run(self) -> None:
         import sounddevice as sd
 
-        wake, stt = self._models()
+        self.preload()
+        wake, stt = self._loaded.result()
         log.info("Ears ready")
         voice_id.ensure_model()  # first start: fetch it now, for the voice setup
         while True:
@@ -837,10 +872,11 @@ class Ears:
             chunk = stream.read(CHUNK)[0][:, 0]
             # Before the "Listening" switch: with that off, holding the key is the only way
             # in, and nothing is kept or transcribed until you press it.
-            if not self.app.hud_listening and hold_to_talk.held(hold):
+            if hold_to_talk.held(hold):
+                log.info("Key held: listening")
                 mouth.stop()
                 self.app.set_state("hearing")
-                warm_brain()
+                warm_brain(hold=True)
                 self._hear(
                     stream, stt, [*pre, chunk], noise, wake_word=False, hold=hold
                 )
@@ -893,6 +929,7 @@ class Ears:
                     self._hear(stream, stt, frames, noise, wake_word=True)
                 elif (
                     mouth.speaking
+                    and s.get("talk_over")
                     and is_barge_in(
                         heard, [t for at, t in mouth.said if time.time() - at < 20]
                     )
@@ -940,12 +977,14 @@ class Ears:
             return
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
-        # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
+        # greedy + the words Ultron hears most: beam 5 took longer and heard the same
         # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
         segs, _ = stt.transcribe(
             audio,
             language=_stt_language(),
-            beam_size=5,
+            beam_size=1,
+            temperature=0.0,  # one try: unclear sound was retried for 3-6 s, no better
+            without_timestamps=True,
             vad_filter=True,
             initial_prompt=_STT_HINTS,
             hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
@@ -971,7 +1010,10 @@ class Ears:
             self.app.conversing = False
             return
         self.app.conversing = True
-        threading.Thread(target=self.app.brain.ask, args=(text,), daemon=True).start()
+        conv = "desktop-hold" if hold else "desktop"
+        threading.Thread(
+            target=self.app.brain.ask, args=(text, conv), daemon=True
+        ).start()
 
 
 # -- HUD window + floating widget ------------------------------------------------------------------
@@ -1654,6 +1696,7 @@ class UltronApp:
 
     def _boot(self) -> None:
         self.set_state("starting")
+        self.ears.preload()
         try:
             problems = ensure_services()
         except Exception:

@@ -189,3 +189,70 @@ def test_fetched_facts_are_answered_without_tools():
     assert fast_local.pick_tools(tools, [ask])
     assert fast_local.pick_tools(tools, [ask, facts]) == []
     assert fast_local.pick_tools(tools, [ask, page])
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Ultraman shot it down.",
+        "Oh John, shut down.",
+        "shut down",
+        "I can't sleep",
+        "Is the door locked?",
+        "the computer is slow",
+    ],
+)
+def test_misheard_words_never_lock_or_switch_off(said, monkeypatch):
+    from ultron.server import assistant_tools as tools
+
+    assert tools.run("lock_pc", {}, said).startswith("Not done")
+    assert tools.run("power", {"action": "shut down"}, said).startswith("Not done")
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("lock_pc", "lock my computer"),
+        ("power", "shut down the PC"),
+        ("power", "turn off my laptop"),
+        ("power", "restart windows please"),
+    ],
+)
+def test_a_clear_request_still_works(name, said):
+    from ultron.server import assistant_tools as tools
+
+    assert tools.asks_for_power(name, said)
+
+
+@pytest.mark.parametrize("said", ["Ultraman shot it down.", "Ultron, shut it down"])
+def test_misheard_shut_it_down_ends_the_mode(said):
+    assert suit_up.match(said) == "off"
+
+
+def test_suit_up_after_a_misheard_name():
+    assert suit_up.match("Ocean suit up.") == "suit up"
+    assert suit_up.match("Should I suit up?") is None
+
+
+def test_held_key_wins_over_the_windows_mic(monkeypatch):
+    monkeypatch.setattr(brain, "hud_listening", lambda: True)
+    monkeypatch.setattr(brain, "_HELD", {"at": 0.0})
+    ask = [{"role": "user", "content": "12 times 9"}]
+    assert "108." in list(brain.reply_events("desktop-hold", ask))
+    assert list(brain.reply_events("voice", ask)) == []
+    brain._HELD["at"] -= 10
+    assert "108." in list(brain.reply_events("voice", ask))
+
+
+def test_a_bare_shut_down_asks_for_the_whole_phrase():
+    assert "shut down the computer" in suit_up.handle("Oh John, shut down.")
+    assert suit_up.handle("shut down the computer") is None
+
+
+def test_speech_starts_at_the_first_pause():
+    from ultron.ultron_desktop import _FIRST_PAUSE
+
+    m = _FIRST_PAUSE.match("The sky is blue because air scatters light, and blue")
+    assert m[1] == "The sky is blue because air scatters light,"
+    assert _FIRST_PAUSE.match("Sir, the sky is") is None
+    assert _FIRST_PAUSE.match("It costs about one thousand 1,200 pounds") is None

@@ -59,7 +59,11 @@ def test_local_payload_disables_thinking_sets_cpu_bounds_and_strips_tools(
     assert payload["model"] == b.LOCAL_MODEL
     assert payload["stream"] is True
     assert payload["think"] is False
-    assert payload["options"] == {"num_ctx": 8192, "num_predict": 300}
+    assert payload["options"] == {
+        "num_ctx": 8192,
+        "num_predict": 300,
+        "temperature": 0.2,
+    }
     assert payload["messages"] == [
         {"role": "system", "content": "Be concise."},
         {"role": "assistant", "content": "Checking status."},
@@ -70,7 +74,11 @@ def test_local_payload_disables_thinking_sets_cpu_bounds_and_strips_tools(
     monkeypatch.setenv("ULTRON_LOCAL_MAX_TOKENS", "180")
     custom = b._local_payload([{"role": "user", "content": "hi"}], stream=False)
     assert custom["stream"] is False
-    assert custom["options"] == {"num_ctx": 4096, "num_predict": 180}
+    assert custom["options"] == {
+        "num_ctx": 4096,
+        "num_predict": 180,
+        "temperature": 0.2,
+    }
 
     monkeypatch.setenv("ULTRON_NUM_CTX", "not-an-int")
     assert b._int_env("ULTRON_NUM_CTX", 8192) == 8192
@@ -132,6 +140,7 @@ def test_chat_stream_streams_local_tokens_when_omniroute_unreachable(
         *,
         json: dict[str, Any],
         timeout: Any,
+        verify: Any = True,
         headers: dict[str, str] | None = None,
     ):
         seen.append((url, json))
@@ -169,6 +178,7 @@ def test_local_stream_updates_brain_when_stream_ends_without_text(
         *,
         json: dict[str, Any],
         timeout: Any,
+        verify: Any = True,
         headers: dict[str, str] | None = None,
     ):
         assert url == f"{b.LOCAL_URL}/api/chat"
@@ -216,6 +226,7 @@ def test_omniroute_cooldown_skips_repeat_connect_waits_and_clears_on_recovery(
         *,
         json: dict[str, Any],
         timeout: Any,
+        verify: Any = True,
         headers: dict[str, str] | None = None,
     ):
         seen_urls.append(url)

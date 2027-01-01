@@ -117,7 +117,7 @@ const DEFAULTS: Settings = {
   callMe: 'sir',
   creator: '',
   autoListen: false,
-  wakeWord: false,
+  wakeWord: true, // Reomo edition: hands-free waits for "Ultron"
   sensitivity: 3,
   pauseMs: 900,
   bargeIn: true,
@@ -168,7 +168,7 @@ function loadSettings(): Settings {
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     // Reomo edition: its own colour and a shorter pause, once; change both in Settings.
-    if (!saved.reomo) Object.assign(saved, { reomo: 1, accent: 'reomo', pauseMs: Math.min(saved.pauseMs ?? 900, 900) });
+    if (saved.reomo !== 2) Object.assign(saved, { reomo: 2, wakeWord: true, accent: 'reomo', pauseMs: Math.min(saved.pauseMs ?? 900, 900) });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
@@ -1513,7 +1513,7 @@ export function UltronPage() {
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        const WAKE = /\b(ultron|ultraman|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;

@@ -10,9 +10,10 @@ A changed version of **[Open Ultron](https://github.com/codeWithNitish01/OpenUlt
 
 ## What's different
 
-- ⚡ **Faster.** With the AI on your PC, the first words of a plain answer came in **0.11 s instead of 1.32 s** on our test laptop. [How it was measured](REOMO-CHANGES.md)
+- ⚡ **Faster.** With the AI on your PC, the first words of a plain answer came in **0.11 s instead of 1.32 s** on our test laptop, plugged in. On battery it's slower. [How it was measured](REOMO-CHANGES.md)
 - 🦾 **"Ultron, suit up."** Opens your apps side by side, starts your music and tells you about your day. *"Shut it down"* closes them again. Also *work mode*, *study mode* and *game time*.
 - 🎙️ **Hold to talk.** Hold **Ctrl+Space**, speak, let go. No wake word needed.
+- 🔒 **Harder to trigger by mistake.** It only locks or switches off the PC when you say so in full, like *"lock the computer"*.
 - 📦 **Easy setup.** One file. No account, no key.
 - 🔥 **Its own look.** Ember orange.
 

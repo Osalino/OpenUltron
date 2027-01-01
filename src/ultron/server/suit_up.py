@@ -64,6 +64,10 @@ _OFF = re.compile(
     r"|(end|stop|exit|leave) (the )?(mode|suit|(suit up|work|study|game)( mode| time)?))",
     re.I,
 )
+_NOT_A_NAME = set(
+    "did does do dont don't didn't should can could would will what when why how who "
+    "he she they i you we not never to a the".split()
+)
 _opened: dict[str, Any] = {"mode": "", "windows": []}
 
 
@@ -89,10 +93,22 @@ def match(said: str) -> str | None:
     text = re.sub(r"\s+(please|now|ultron|sir)$", "", text)
     if _OFF.fullmatch(text):
         return "off"
+    # The wake word is often misheard ("Ultraman shot it down"), so a word or two before
+    # the phrase is fine. Checked here so it can't be taken for "shut down the PC".
+    if re.fullmatch(r"(\w+ ){0,2}(shut|shot|shirt|shop) (it|everything) down", text):
+        return "off"
+    if _opened["windows"] and re.fullmatch(r"(\w+ ){0,2}(shut down|stand down)", text):
+        return "off"
     names = modes()
     for candidate in (text, _LEAD.sub("", text)):
         if candidate in names:
             return candidate
+        if (
+            (m := re.fullmatch(r"(\w+) (?:\w+ )?(suit up)", candidate))
+            and m[2] in names
+            and m[1] not in _NOT_A_NAME
+        ):
+            return m[2]
         # "suit up" is often heard as "suit-up", "suited up" or "soot up"
         if re.fullmatch(r"(suit|suited|soot|suits|sued)\s?up", candidate):
             return "suit up" if "suit up" in names else None
@@ -255,6 +271,11 @@ def stop() -> str:
 
 def handle(said: str) -> str | None:
     """The spoken reply when `said` starts or ends a mode, else None."""
+    if not _opened["windows"] and re.fullmatch(
+        r"(\w+ ){0,2}(shut|power) ?(down|off)",
+        re.sub(r"[^\w\s]", "", said).lower().strip(),
+    ):
+        return "If you mean the PC, say: shut down the computer."
     found = match(said)
     if found is None:
         return None

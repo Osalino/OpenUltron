@@ -2300,6 +2300,10 @@ def _thought_out(text: str) -> str:
 HUD_LISTENING_S = 8.0
 
 
+HOLD = "desktop-hold"  # the conversation of sentences spoken with the key held
+_HELD = {"at": 0.0}
+
+
 def hud_listening() -> bool:
     """Is a HUD page listening right now? The desktop app pauses its own mic then, so
     one question gets one answer, spoken once (#227)."""
@@ -2337,6 +2341,11 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
 
     if assistant_tools.is_own_echo(last):  # the mic caught Ultron (either app)
         logger.info("Ignored Ultron's own voice: %s", last[:80])
+        return
+    if conv == HOLD:
+        _HELD["at"] = time.time()  # the key was held: this is the one to answer
+    elif conv.split("-")[0] == "voice" and time.time() - _HELD["at"] < 6:
+        logger.info("Ignored the window's mic: answered with the key held")
         return
     if conv == "desktop" and hud_listening():  # two mics, one answer
         logger.info("Ignored the desktop mic: the HUD page is listening: %s", last[:80])
@@ -3650,9 +3659,11 @@ def ultron_presence_set(request: Request, body: dict[str, Any]) -> dict[str, Any
 
 
 @ultron_router.post("/v1/ultron/warm")
-def ultron_warm(request: Request) -> dict[str, bool]:
+def ultron_warm(request: Request, hold: bool = False) -> dict[str, bool]:
     """Someone started speaking: have the model on this PC loaded by the time they stop."""
     _check(request)
+    if hold:  # from the key going down, so the window's own mic stays out of it
+        _HELD["at"] = time.time()
     local = fast_local.brain_is_local()
     if local:
         fast_local.warm()

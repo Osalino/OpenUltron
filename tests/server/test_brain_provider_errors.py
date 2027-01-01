@@ -56,6 +56,7 @@ def cloud(monkeypatch):
 
         def stream(method, url, timeout=None, **kw):
             client = httpx.Client(transport=httpx.MockTransport(handler))
+            kw.pop("verify", None)  # a Client takes it when made, not per call
             return client.stream(method, url, **kw)
 
         monkeypatch.setattr(ultron_brain.httpx, "stream", stream)
@@ -259,7 +260,9 @@ def test_a_local_answer_cut_off_halfway_is_not_started_again(monkeypatch):
     monkeypatch.setattr(
         ultron_brain.httpx,
         "stream",
-        lambda m, u, timeout=None, **kw: client.stream(m, u, **kw),
+        lambda m, u, timeout=None, **kw: client.stream(
+            m, u, **{k: v for k, v in kw.items() if k != "verify"}
+        ),
     )
     said = []
     with pytest.raises(httpx.ReadTimeout):

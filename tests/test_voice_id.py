@@ -330,7 +330,7 @@ def test_desktop_drops_a_heard_command_that_is_not_the_owners(monkeypatch):
         s={"pause_s": -1},  # stop listening after one quiet chunk
         set_state=lambda _state: None,
         mouth=SimpleNamespace(echo=lambda _t: False, say=lambda _t: None),
-        brain=SimpleNamespace(ask=lambda _t: asked.set()),
+        brain=SimpleNamespace(ask=lambda _t, _conv: asked.set()),
         conversing=False,
     )
     stream = SimpleNamespace(read=lambda n: (np.zeros((n, 1), np.int16), False))
