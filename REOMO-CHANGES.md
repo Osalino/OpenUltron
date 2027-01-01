@@ -25,7 +25,7 @@ These speed-ups are for a model running on your PC. With a cloud AI, only the sh
 
 - **Suit up** (`src/ultron/server/suit_up.py`): one phrase opens your apps side by side, starts your music and tells you about your day. Edit `~/.openjarvis/modes.json` to add your own.
 - **Hold to talk** (`src/ultron/hold_to_talk.py`): hold Ctrl+Space, speak, let go. Works with "Listening" switched off and while the window is listening. Change it with `hold_keys` in `~/.openjarvis/desktop.json`; `""` turns it off. Voice ID isn't checked when the key is held.
-- **Safer with misheard words**: locking, restarting or switching off the PC needs both the action and the computer in the sentence ("lock the computer"). Hands-free in the window waits for "Ultron", and people talking nearby no longer interrupt a reply (`talk_over` in `desktop.json`).
+- **Safer with misheard words**: locking, restarting or switching off the PC needs both the action and the computer in the sentence ("lock the computer"). Hands-free in the window waits for "Ultron", or for you to tap the mic, and says so when it skips a question, and people talking nearby no longer interrupt a reply (`talk_over` in `desktop.json`).
 - **Easy Setup** (`Easy Setup.cmd`): installs what is missing and uses the AI on your PC, so no account or key is needed.
 - **The look**: ember orange orb and window.
 

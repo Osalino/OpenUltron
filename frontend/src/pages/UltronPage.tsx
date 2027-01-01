@@ -11,7 +11,7 @@ import { awake, giveUp, playOut } from '../lib/awake';
 import { isHindi, replyIn, replyLanguage } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
-import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
+import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, notForMe, type Verdict } from '../lib/voiceCheck';
 import { SupportBill } from '../components/SupportBill';
 import { tipDue, tipShown } from '../lib/supportStats';
 import { finishedPauseMs, firstClause, oneAtATime, onlyEnglish, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from '../lib/utterance';
@@ -138,6 +138,7 @@ const asLog = (lines: (ChatLine & { from?: string })[]): Line[] => lines.map((e)
 /** What the model gets of an earlier chat: nothing from before the last "new conversation". */
 const asHistory = (lines: ChatLine[]) =>
   lines.filter((e) => e.ts > Number(localStorage.getItem(FRESH_KEY) || 0)).slice(-10).map((e) => ({ role: e.role === 'ultron' ? 'assistant' : 'user', content: e.text }));
+const TAPPED_MS = 60000; // you tapped the mic: the next question is meant for Ultron
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
@@ -1517,7 +1518,12 @@ export function UltronPage() {
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
-        if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
+        if (!awake && !WAKE.test(said)) {
+          // Say why a question got no answer; other people's chatter stays out of the log.
+          if (/^(what|why|how|who|when|where|which|can|could|tell|is|are|do|does|open|play|suit)\b/i.test(said))
+            setLog((l) => [...l, { role: 'system', text: notForMe(said) }]);
+          return resume();
+        }
         if (!awake) orbBeat('wakeAt');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
       }
@@ -1629,7 +1635,14 @@ export function UltronPage() {
     go('idle');
   }, [go, interrupt, stopMic]);
 
-  /** Core / Space: start listening, stop listening, or interrupt a reply. */
+  /** Reomo edition: for this long, no "Ultron" is needed before a question. */
+  const openFor = useCallback((ms: number) => {
+    awakeRef.current = Date.now() + ms;
+    setAwakeUntil(awakeRef.current);
+  }, []);
+
+  /** Core / Space: start listening, stop listening, or interrupt a reply. While it waits
+   * for "Ultron", a tap means "listen to me now" instead of "stop". */
   const onCore = useCallback(() => {
     const p = phaseRef.current;
     if (p === 'thinking' || p === 'speaking') {
@@ -1639,9 +1652,12 @@ export function UltronPage() {
       phoneEarsRef.current = !phoneEarsRef.current;
       if (!phoneEarsRef.current) stopNative();
       resume();
-    } else if (streamRef.current) stopMic();
-    else void startMic();
-  }, [interrupt, resume, startMic, stopMic]);
+    } else if (!streamRef.current) {
+      openFor(TAPPED_MS);
+      void startMic();
+    } else if (settingsRef.current.wakeWord && Date.now() >= awakeRef.current) openFor(TAPPED_MS);
+    else stopMic();
+  }, [interrupt, openFor, resume, startMic, stopMic]);
 
   const ask = (t: string) => {
     interrupt();
@@ -1704,11 +1720,17 @@ export function UltronPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && e.ctrlKey) {
+        // Hold to talk, heard by the desktop app. Without this it also pressed whatever
+        // was focused here, such as the mic button, again and again while held.
+        e.preventDefault();
+        return;
+      }
       const el = e.target as HTMLElement | null;
       const typing = el?.closest?.('input, textarea, select, [contenteditable], .jv-tools, .jv-toolbtn');
       // Space on a focused button, link or switch presses that control, as everywhere else.
       const control = el?.closest?.('button, a, summary, [role=button], [role=switch], [role=dialog], [tabindex]');
-      if (e.code === 'Space' && !typing && !control) {
+      if (e.code === 'Space' && !typing && !control && !e.repeat) {
         e.preventDefault();
         onCore();
       } else if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -1957,7 +1979,7 @@ export function UltronPage() {
     idle: 'Standby',
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
-        ? 'Listening for “Ultron”'
+        ? 'Say “Ultron” or tap to talk'
         : settings.wakeWord
           ? `Listening · follow-up ${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s`
           : 'Listening',

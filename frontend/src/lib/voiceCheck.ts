@@ -52,5 +52,9 @@ export function ignoredNote(said: string, v: Verdict): string {
 }
 
 /** Is this system line one of ignoredNote's? The transcript hides other system lines. */
+/** Reomo edition: a question heard without "Ultron", and how to get it answered. */
+export const notForMe = (said: string): string =>
+  `Heard “${said}”. Say “Ultron” first, or tap the mic.`;
+
 export const isIgnoredNote = (text: string): boolean =>
-  text.startsWith('Didn\'t act on “') || text.endsWith('(not your voice).');
+  text.endsWith('Say “Ultron” first, or tap the mic.') || text.startsWith('Didn\'t act on “') || text.endsWith('(not your voice).');
