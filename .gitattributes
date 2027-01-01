@@ -1,0 +1,2 @@
+# Windows needs these line endings, in the ZIP download too
+*.cmd text eol=crlf
