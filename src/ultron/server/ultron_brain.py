@@ -1,3 +1,4 @@
+# Changed in the Reomo edition of Open Ultron, January 2027. See REOMO-CHANGES.md.
 """Ultron brain: chat via OmniRoute with Gmail tools, shared by voice + Telegram.
 
 The model may *read* mail and *draft* mail. It can never send: a draft is
@@ -41,6 +42,7 @@ from ultron.first_run import (
     ollama_host,
     ollama_models,
 )
+from ultron.server import fast_local
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -845,11 +847,14 @@ def _local_payload(messages: list[dict[str, Any]], *, stream: bool) -> dict[str,
         # Qwen3.5 spends 20-30s thinking silently on CPU unless think=False;
         # native /api/chat also honors num_ctx and num_predict.
         "think": False,
+        "keep_alive": fast_local.KEEP,
         "options": {
             "num_ctx": _int_env("ULTRON_NUM_CTX", 8192),
             # Cap at 300 tokens (down from cloud max_tokens=700) to bound CPU
             # decode latency on qwen3.5:2b; ULTRON_LOCAL_MAX_TOKENS overrides.
             "num_predict": _int_env("ULTRON_LOCAL_MAX_TOKENS", 300),
+            # as steady as the cloud route: the model's own defaults make a small one ramble
+            "temperature": float(os.environ.get("ULTRON_BRAIN_TEMP", "0.2")),
         },
     }
 
@@ -979,7 +984,9 @@ def _local_stream(messages: list[dict[str, Any]]):
             "POST",
             f"{LOCAL_URL}/api/chat",
             json=_local_payload(messages, stream=True),
-            timeout=httpx.Timeout(120, connect=2.0, read=60),
+            timeout=httpx.Timeout(fast_local.LOAD_TIMEOUT, connect=2.0),
+            # Plain http to this PC: loading the certificate store costs up to a second.
+            verify=False,  # noqa: S501
         ) as r:
             _check_local(r)
             for line in r.iter_lines():
@@ -1212,6 +1219,13 @@ def _chat_stream(  # -> Generator[str, None, dict]
         "stream": True,
         "tools": _tools(own_browser),
     }
+    on_this_pc = fast_local.is_local(url)
+    if on_this_pc:
+        # Reading 50 tools takes a small model longer than answering.
+        body["tools"] = fast_local.pick_tools(body["tools"], messages)
+        if not body["tools"]:
+            _say_route("local", "plain question on this PC's model")
+            return (yield from _local_stream(fast_local.plain_messages(messages)))
     if not _accepts_reasoning_effort(url, headers, model_id):
         # a provider directly: some reject reasoning_effort
         body.pop("reasoning_effort")
@@ -1226,7 +1240,11 @@ def _chat_stream(  # -> Generator[str, None, dict]
             json=body,
             headers=headers,
             # a stalled or down model server hands over sooner
-            timeout=httpx.Timeout(60, connect=_connect_s(url), read=20),
+            timeout=httpx.Timeout(
+                60,
+                connect=_connect_s(url),
+                read=fast_local.LOAD_TIMEOUT if on_this_pc else 20,
+            ),
         ) as r:
             try:
                 r.raise_for_status()
@@ -2014,6 +2032,12 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 def _instant(conv: str, said: str) -> str | None:
     text = _FILLER.sub("", said.strip())
+    from ultron.server import suit_up, sums
+
+    if (worked_out := sums.answer(text)) is not None:
+        return worked_out
+    if (mode := suit_up.handle(text)) is not None:
+        return mode
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
         if not m:
@@ -3623,6 +3647,16 @@ def ultron_presence_set(request: Request, body: dict[str, Any]) -> dict[str, Any
 
     sentinel_mode.set_presence(str(body.get("state", "idle"))[:20])
     return {"ok": True}
+
+
+@ultron_router.post("/v1/ultron/warm")
+def ultron_warm(request: Request) -> dict[str, bool]:
+    """Someone started speaking: have the model on this PC loaded by the time they stop."""
+    _check(request)
+    local = fast_local.brain_is_local()
+    if local:
+        fast_local.warm()
+    return {"ok": local}
 
 
 @ultron_router.get("/v1/ultron/events")

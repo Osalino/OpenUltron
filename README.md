@@ -1,5 +1,54 @@
 <div align="center">
 
+# Ultron - Reomo edition
+
+### Your own Jarvis for Windows. Free, faster, and set up with one double-click.
+
+A changed version of **[Open Ultron](https://github.com/codeWithNitish01/OpenUltron)** by Nitish, who built the assistant itself. ⭐ [Star the original too](https://github.com/codeWithNitish01/OpenUltron).
+
+</div>
+
+## What's different
+
+- ⚡ **Faster.** With the AI on your PC, the first words of a plain answer came in **0.11 s instead of 1.32 s** on our test laptop. [How it was measured](REOMO-CHANGES.md)
+- 🦾 **"Ultron, suit up."** Opens your apps side by side, starts your music and tells you about your day. *"Shut it down"* closes them again. Also *work mode*, *study mode* and *game time*.
+- 🎙️ **Hold to talk.** Hold **Ctrl+Space**, speak, let go. No wake word needed.
+- 📦 **Easy setup.** One file. No account, no key.
+- 🔥 **Its own look.** Ember orange.
+
+## Install (Windows 10/11)
+
+1. Click the green **Code** button, then **Download ZIP**, and unzip it.
+2. Double-click **`Easy Setup.cmd`** and say yes to what it installs: uv, Node.js and Ollama, from Microsoft's winget.
+3. Wait. It downloads several GB, and the first AI load can take a few minutes.
+4. Hold **Ctrl+Space** and say *"What can you do?"*
+
+You need about 10 GB of free disk space and a microphone. A graphics card with 4 GB or more makes it much faster. Windows may warn you about a file from the internet: open it in Notepad first if you want to see what it does.
+
+**Make "suit up" yours:** open `.openjarvis\modes.json` in your user folder and put in your own apps, links and music.
+
+```json
+"suit up": {
+  "say": "Suiting up.",
+  "music": "https://www.youtube.com/watch?v=...",
+  "apps": ["edge", "spotify", "discord"],
+  "links": [],
+  "brief": true
+}
+```
+
+The small AI that runs on your PC is quick but makes mistakes. Check anything important, or connect a bigger AI with `"Start Ultron.cmd" --setup`.
+
+Free under the [Apache 2.0 licence](LICENSE). Credits are in [NOTICE](NOTICE). Not connected to Marvel, or to the original project.
+
+---
+
+# The original README
+
+*Everything below is from Open Ultron. Its links, numbers and downloads are about the original.*
+
+<div align="center">
+
 <img src="assets/ultron-banner.png" alt="Open Ultron: the glowing red neural orb next to the word ULTRON" width="820">
 
 # Talk to your PC or your phone. It answers. Then it does the work.

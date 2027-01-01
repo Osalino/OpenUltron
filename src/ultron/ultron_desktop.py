@@ -1,3 +1,4 @@
+# Changed in the Reomo edition of Open Ultron, January 2027. See REOMO-CHANGES.md.
 """Ultron desktop app: a tray icon that keeps Ultron running in the background
 and always listening for "Ultron".
 
@@ -39,7 +40,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import first_run, voice_id
+from ultron import first_run, hold_to_talk, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -71,7 +72,8 @@ _DEFAULTS = {
     "voice": "",  # "" = Ultron voice
     "wake_threshold": 0.5,
     "follow_up_s": 8,
-    "pause_s": 1.1,
+    "pause_s": 0.7,  # Reomo edition: was 1.1, added to every reply
+    "hold_keys": hold_to_talk.DEFAULT,
 }
 _HALLUCINATION = re.compile(
     r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I
@@ -743,6 +745,18 @@ def list_mics() -> list[str]:
 _LEARN = re.compile(r"\b(learn|train on|record|set up|remember) my voice\b", re.I)
 
 
+def warm_brain() -> None:
+    """Tell the server a question is coming, so a model on this PC is loaded by then."""
+
+    def ping() -> None:
+        try:
+            httpx.post(f"{API}/v1/ultron/warm", timeout=3)
+        except httpx.HTTPError:
+            pass
+
+    threading.Thread(target=ping, daemon=True).start()
+
+
 class Ears:
     def __init__(self, app: UltronApp):
         self.app = app
@@ -753,7 +767,7 @@ class Ears:
 
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
-        wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+        wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
         stt = WhisperModel(
             os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
             device="cpu",
@@ -818,8 +832,20 @@ class Ears:
         # The 0.4 s before the trigger: the soft start of "Ul-tron" is under the
         # loudness bar, and Whisper hears nothing without it.
         pre: collections.deque = collections.deque(maxlen=5)
+        hold = hold_to_talk.parse(s.get("hold_keys", ""))
         while not self.restart.is_set():
             chunk = stream.read(CHUNK)[0][:, 0]
+            # Before the "Listening" switch: with that off, holding the key is the only way
+            # in, and nothing is kept or transcribed until you press it.
+            if not self.app.hud_listening and hold_to_talk.held(hold):
+                mouth.stop()
+                self.app.set_state("hearing")
+                warm_brain()
+                self._hear(
+                    stream, stt, [*pre, chunk], noise, wake_word=False, hold=hold
+                )
+                pre.clear()
+                continue
             if not s["listening"] or self.app.hud_listening:
                 self.app.set_state("paused")
                 continue
@@ -863,6 +889,7 @@ class Ears:
                 if _WAKE_ANY.search(heard) and voice_id.is_owner(audio):
                     mouth.stop()
                     self.app.set_state("hearing")
+                    warm_brain()
                     self._hear(stream, stt, frames, noise, wake_word=True)
                 elif (
                     mouth.speaking
@@ -883,13 +910,19 @@ class Ears:
                     "speaking" if mouth.speaking else "follow" if follow else "idle"
                 )
 
-    def _hear(self, stream, stt, frames, noise, wake_word: bool) -> None:
+    def _hear(
+        self, stream, stt, frames, noise, wake_word: bool, hold: tuple[int, ...] = ()
+    ) -> None:
         s = self.app.s
         start = last_voice = time.time()
         voiced = bool(frames)
         while time.time() - start < 20:
             chunk = stream.read(CHUNK)[0][:, 0]
             frames.append(chunk)
+            if hold:  # the key decides when the sentence ends
+                if hold_to_talk.held(hold):
+                    continue
+                break
             if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
                 noise * 2.5, 400
             ):
@@ -902,6 +935,9 @@ class Ears:
                     self.app.mouth.say("Yes, sir?")
                     self.app.conversing = True
                 return
+        if hold and len(frames) < 8:  # a tap, not a sentence
+            self.app.set_state("idle")
+            return
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
         # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
@@ -922,7 +958,7 @@ class Ears:
                 self.app.mouth.say("Yes, sir?")
                 self.app.conversing = True
             return
-        if not owner_voice(audio):
+        if not hold and not owner_voice(audio):
             log.info("Ignored: not the owner's voice")
             return
         if _LEARN.search(text):

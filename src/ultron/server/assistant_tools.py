@@ -1,3 +1,4 @@
+# Changed in the Reomo edition of Open Ultron, January 2027. See REOMO-CHANGES.md.
 """Ultron assistant tools: memory, reminders, calendar, morning brief, screen
 reading, media/volume/brightness, files, clipboard, lock and power.
 
@@ -414,9 +415,14 @@ def _warm_vision() -> None:
 
 def start() -> None:
     threading.Thread(target=_scheduler, name="ultron-scheduler", daemon=True).start()
-    threading.Thread(
-        target=_warm_vision, name="ultron-warm-vision", daemon=True
-    ).start()
+    from ultron.server import fast_local
+
+    if fast_local.brain_is_local():
+        fast_local.warm()  # the brain first: it answers every question
+    else:
+        threading.Thread(
+            target=_warm_vision, name="ultron-warm-vision", daemon=True
+        ).start()
 
 
 # -- calendar ---------------------------------------------------------------------

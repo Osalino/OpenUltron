@@ -177,6 +177,7 @@ def test_a_wrong_google_key_is_called_a_wrong_key(monkeypatch):
 
     def stream(method, url, timeout=None, **kw):
         client = httpx.Client(transport=httpx.MockTransport(answer))
+        kw.pop("verify", None)  # a Client takes it when made, not per call
         return client.stream(method, url, **kw)
 
     monkeypatch.setattr(httpx, "stream", stream)

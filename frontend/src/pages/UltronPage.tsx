@@ -1,3 +1,4 @@
+// Changed in the Reomo edition of Open Ultron, January 2027. See REOMO-CHANGES.md.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
@@ -57,6 +58,7 @@ type Look = 'orb' | 'humanoid';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
+  reomo: { label: 'Reomo ember', c: '#ff7a2f' },
   ultron: { label: 'Ultron red', c: '#ff2a1f' },
   neon: { label: 'Neon blue', c: '#2f9bff' },
   arc: { label: 'Arc cyan', c: '#3ee6ff' },
@@ -103,7 +105,7 @@ export type Settings = {
 };
 
 const DEFAULTS: Settings = {
-  accent: 'ultron',
+  accent: 'reomo',
   ears: 'browser',
   lang: 'en-IN',
   engine: 'ultron',
@@ -117,7 +119,7 @@ const DEFAULTS: Settings = {
   autoListen: false,
   wakeWord: false,
   sensitivity: 3,
-  pauseMs: 1600,
+  pauseMs: 900,
   bargeIn: true,
   look: 'orb',
   orb: 'neural',
@@ -165,6 +167,8 @@ function loadSettings(): Settings {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
+    // Reomo edition: its own colour and a shorter pause, once; change both in Settings.
+    if (!saved.reomo) Object.assign(saved, { reomo: 1, accent: 'reomo', pauseMs: Math.min(saved.pauseMs ?? 900, 900) });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
@@ -1993,7 +1997,8 @@ export function UltronPage() {
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
         <div className="jv-brand">U·L·T·R·O·N</div>
-        <div className="jv-sub">Open Ultron · by Nitish</div>
+        <div className="jv-sub">Reomo edition</div>
+        <div className="jv-sub">Based on Open Ultron · by Nitish</div>
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
@@ -2071,7 +2076,7 @@ export function UltronPage() {
             {link === 'pc' ? 'Neural interface · online' : link === 'synced' ? 'Phone · linked to PC' : 'Phone · standalone'}
           </div>
           <a className="jv-credit" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
-            Open Ultron · {REPO}
+            Reomo edition of Open Ultron · {REPO}
           </a>
           {brain && (
             <div className="jv-deps" aria-label="Connections" title={healthTitle(brain)}>
